@@ -10,6 +10,7 @@ import {
   MessageSquareText,
   SlidersHorizontal,
   Sparkles,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -58,6 +59,8 @@ export interface MessagesViewProps {
   onOpenDialogue: (threadId: string) => void;
   onOpenThread: (threadId: string) => void;
   onDismissThread: (threadId: string) => Promise<void>;
+  onOpenReview: (threadId: string) => void;
+  onDismissReview: (threadId: string) => Promise<void>;
   onAssignUnmatched: (unmatchedId: string, propertyId: string) => Promise<void>;
   onDeleteUnmatched: (unmatchedId: string) => Promise<void>;
 }
@@ -92,6 +95,8 @@ export function MessagesView({
   onOpenDialogue,
   onOpenThread,
   onDismissThread,
+  onOpenReview,
+  onDismissReview,
   onAssignUnmatched,
   onDeleteUnmatched,
 }: MessagesViewProps) {
@@ -156,6 +161,14 @@ export function MessagesView({
 
   const resolvedThreads = useMemo(
     () => filteredThreads.filter((t) => t.status === 'sent' || t.status === 'dismissed'),
+    [filteredThreads],
+  );
+
+  const reviewsDueThreads = useMemo(
+    () =>
+      filteredThreads.filter(
+        (t) => t.reviewStatus === 'due' && t.reservationStatus !== 'canceled',
+      ),
     [filteredThreads],
   );
 
@@ -579,6 +592,67 @@ export function MessagesView({
             </article>
           );
         })}
+
+        {reviewsDueThreads.length > 0 && (
+          <section aria-label="Reviews due" className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <Star className="w-3.5 h-3.5 text-warning" aria-hidden="true" />
+                <h2 className="font-label text-label-sm uppercase tracking-wider text-warning font-semibold">
+                  Reviews Due ({reviewsDueThreads.length})
+                </h2>
+              </div>
+              <span className="text-[11px] text-light-secondary">14-day window</span>
+            </div>
+
+            {reviewsDueThreads.map((thread) => (
+              <article
+                key={`${thread.id}-review`}
+                className="bg-white rounded-lg border border-light-outline-variant p-4 flex flex-col gap-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-label text-label-lg font-semibold text-light-on-surface truncate">
+                        {thread.guestName}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-warning-surface text-warning text-[11px] font-label font-semibold shrink-0">
+                        Checked out
+                      </span>
+                    </div>
+                    <p className="text-body-sm text-light-secondary mt-0.5">
+                      {[
+                        thread.stayDates,
+                        thread.nights ? `${thread.nights} nights` : null,
+                        'Review reminder received',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => onOpenReview(thread.id)}
+                    className="flex-1 min-h-[40px] px-3.5 py-2 rounded-md bg-light-primary text-white font-label text-label-md font-semibold flex items-center justify-center gap-1.5 hover:opacity-95 transition"
+                  >
+                    <Star className="w-4 h-4" aria-hidden="true" />
+                    <span>Draft Review</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void onDismissReview(thread.id)}
+                    className="min-h-[40px] px-3 py-2 rounded-md border border-light-outline-variant bg-white font-label text-label-md font-medium text-light-secondary hover:bg-stone-50 transition"
+                  >
+                    Already reviewed
+                  </button>
+                </div>
+              </article>
+            ))}
+          </section>
+        )}
 
         {resolvedThreads.length > 0 && (
           <section aria-label="Handled conversations" className="flex flex-col gap-2">

@@ -688,6 +688,20 @@ export class FirestoreCohostStore extends LocalCohostStore {
     await super.dismissThread(propertyId, threadId);
   }
 
+  public override async markThreadReviewed(
+    propertyId: string,
+    threadId: string,
+    status: 'reviewed' | 'dismissed',
+  ): Promise<void> {
+    await super.markThreadReviewed(propertyId, threadId, status);
+    const services = getFirebaseServices();
+    if (services) {
+      await updateDoc(doc(services.db, 'properties', propertyId, 'threads', threadId), {
+        reviewStatus: status,
+      });
+    }
+  }
+
   public override async deleteThread(propertyId: string, threadId: string): Promise<void> {
     this.bumpCoachEpoch(propertyId, threadId);
     this.cancelCoachTimer(propertyId, threadId);

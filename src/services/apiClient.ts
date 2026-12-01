@@ -5,9 +5,12 @@ import type {
   CoachTurnRequest,
   CoachTurnResponse,
   DismissThreadRequest,
+  DraftReviewRequest,
+  DraftReviewResponse,
   ExtractedRuleCandidate,
   ExtractKnowledgeResponse,
   KnowledgeSourceType,
+  MarkThreadReviewedRequest,
   MarkThreadSentRequest,
   RuleCategory,
 } from '../types/cohost.ts';
@@ -321,4 +324,31 @@ export async function requestRestoreIgnoredEmail(
       throw new ApiClientError('Malformed restore response', 500);
     },
   );
+}
+
+export async function requestReviewDraft(
+  payload: DraftReviewRequest,
+): Promise<DraftReviewResponse> {
+  return postJson('/api/coach/review', payload, (raw) => {
+    if (!isRecord(raw) || typeof raw.publicReview !== 'string') {
+      throw new ApiClientError('Malformed review draft response', 500);
+    }
+    return {
+      publicReview: raw.publicReview,
+      privateFeedback:
+        typeof raw.privateFeedback === 'string' && raw.privateFeedback.trim().length > 0
+          ? raw.privateFeedback
+          : null,
+      source: raw.source === 'vertex' ? 'vertex' : 'local_fallback',
+    };
+  });
+}
+
+export async function notifyThreadReviewed(
+  threadId: string,
+  payload: MarkThreadReviewedRequest,
+): Promise<{ ok: true }> {
+  return postJson(`/api/threads/${encodeURIComponent(threadId)}/reviewed`, payload, () => ({
+    ok: true as const,
+  }));
 }

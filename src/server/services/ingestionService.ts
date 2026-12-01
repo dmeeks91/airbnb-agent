@@ -22,6 +22,7 @@ export type ProcessedEmailClassification =
   | 'guest_message'
   | 'host_reply_sync'
   | 'reservation_update'
+  | 'review_reminder'
   | 'ignored_noise'
   | 'unmatched';
 
@@ -97,6 +98,13 @@ export type IngestionOutcome =
       propertyId: string;
       threadId: string;
       updateType: ReservationUpdateType;
+      pushSent: false;
+    }
+  | {
+      outcome: 'review_reminder_ingested';
+      gmailMessageId: string;
+      propertyId: string;
+      threadId: string;
       pushSent: false;
     }
   | {
@@ -575,6 +583,10 @@ export class IngestionService {
         discountAlert: existingThread?.discountAlert ?? null,
         activeCoachSession:
           updateType === 'canceled' ? null : (existingThread?.activeCoachSession ?? null),
+        reviewStatus:
+          updateType === 'canceled' ? null : (existingThread?.reviewStatus ?? null),
+        reviewUrl: existingThread?.reviewUrl ?? null,
+        reviewRequestedAt: existingThread?.reviewRequestedAt ?? null,
       };
 
       await this.storage.saveThreadAndMessages({
@@ -601,6 +613,72 @@ export class IngestionService {
         propertyId: property.id,
         threadId,
         updateType,
+        pushSent: false,
+      };
+    }
+
+    if (parsed.classification === 'review_reminder') {
+      const alreadyHandledReview =
+        existingThread?.reviewStatus === 'reviewed' ||
+        existingThread?.reviewStatus === 'dismissed';
+
+      const nextReviewStatus = alreadyHandledReview
+        ? existingThread.reviewStatus
+        : 'due';
+      const nextReviewUrl =
+        parsed.reviewUrl ?? existingThread?.reviewUrl ?? mergedThreadUrl ?? null;
+      const nextReviewRequestedAt =
+        existingThread?.reviewRequestedAt ?? parsed.sentAt ?? nowIso;
+
+      const updatedThread: GuestThread = {
+        id: threadId,
+        propertyId: property.id,
+        guestName: mergedGuestName,
+        guestCount: mergedGuestCount,
+        stayDates: mergedStayDates,
+        nights: mergedNights,
+        airbnbThreadId: mergedAirbnbThreadId,
+        reservationCode: mergedReservationCode,
+        airbnbThreadUrl: mergedThreadUrl,
+        stage: mergeStage(mergedStage, 'confirmed'),
+        status: existingThread?.status ?? 'sent',
+        reservationStatus: existingThread?.reservationStatus ?? 'confirmed',
+        unansweredCount: existingThread?.unansweredCount ?? 0,
+        lastMessageAt: existingThread?.lastMessageAt ?? nowIso,
+        lastPreview:
+          existingThread?.lastPreview ??
+          `Stay completed${mergedStayDates ? ` (${mergedStayDates})` : ''}. Ready for guest review.`,
+        lastSentPreview: existingThread?.lastSentPreview ?? null,
+        lastSentBy: existingThread?.lastSentBy ?? null,
+        discountAlert: existingThread?.discountAlert ?? null,
+        activeCoachSession: existingThread?.activeCoachSession ?? null,
+        reviewStatus: nextReviewStatus,
+        reviewUrl: nextReviewUrl,
+        reviewRequestedAt: nextReviewRequestedAt,
+      };
+
+      await this.storage.saveThreadAndMessages({
+        propertyId: property.id,
+        thread: updatedThread,
+        newMessages: [],
+        markAllExistingAnswered: false,
+      });
+
+      if (recordProcessed) {
+        await this.storage.recordProcessedEmail({
+          gmailMessageId,
+          receivedAt: nowIso,
+          classification: 'review_reminder',
+          propertyId: property.id,
+          threadId,
+        });
+      }
+
+      return {
+        outcome: 'review_reminder_ingested',
+        gmailMessageId,
+        propertyId: property.id,
+        threadId,
         pushSent: false,
       };
     }
@@ -714,6 +792,9 @@ export class IngestionService {
         lastSentBy: lastHostMsg?.senderName ?? 'Co-Host',
         discountAlert: existingThread?.discountAlert ?? null,
         activeCoachSession: null,
+        reviewStatus: existingThread?.reviewStatus ?? null,
+        reviewUrl: existingThread?.reviewUrl ?? null,
+        reviewRequestedAt: existingThread?.reviewRequestedAt ?? null,
       };
 
       await this.storage.saveThreadAndMessages({
@@ -790,6 +871,9 @@ export class IngestionService {
       lastSentBy: existingThread?.lastSentBy ?? null,
       discountAlert: activeDiscountAlert,
       activeCoachSession: nextCoachSession,
+      reviewStatus: existingThread?.reviewStatus ?? null,
+      reviewUrl: existingThread?.reviewUrl ?? null,
+      reviewRequestedAt: existingThread?.reviewRequestedAt ?? null,
     };
 
     await this.storage.saveThreadAndMessages({

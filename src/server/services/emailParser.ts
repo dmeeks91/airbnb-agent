@@ -21,16 +21,11 @@ const NOISE_TEMPLATE_PATTERNS: Array<{ reason: string; pattern: RegExp }> = [
   { reason: 'inquiry_reminder', pattern: /(?:in|en)quiries\/reminder|(?:IN|EN)QUIRIES_REMINDER/i },
   { reason: 'reservation_reminder', pattern: /ReservationHostReminder|HostReminder|reminder/i },
   { reason: 'payout_notice', pattern: /payout/i },
-  { reason: 'review_reminder', pattern: /review/i },
   { reason: 'marketing_or_digest', pattern: /marketing|newsletter|promo|tips/i },
 ];
 
 const NOISE_SUBJECT_PATTERNS: Array<{ reason: string; pattern: RegExp }> = [
   { reason: 'payout_notice', pattern: /\b(payout|we sent you \$|your payout|payout on its way)\b/i },
-  {
-    reason: 'review_reminder',
-    pattern: /\b(leave a review|write a review|left you a review|review reminder|rate your guest|how was .+['’]s stay)\b/i,
-  },
   {
     reason: 'security_or_account',
     pattern: /\b(security alert|new login|verification code|confirm your email|password reset|2-step verification)\b/i,
@@ -41,13 +36,16 @@ const NOISE_SUBJECT_PATTERNS: Array<{ reason: string; pattern: RegExp }> = [
   },
   {
     reason: 'reservation_reminder',
-    pattern: /\b(reservation reminder|calendar reminder|check-in reminder|upcoming check-in|is coming soon|get ready for .+['’]s arrival|reminder: review|when you['’]re ready, let .+ know what\s*you['’]ve decided about their (?:in|en)quiry)\b/i,
+    pattern: /\b(reservation reminder|calendar reminder|check-in reminder|upcoming check-in|is coming soon|get ready for .+['’]s arrival|when you['’]re ready, let .+ know what\s*you['’]ve decided about their (?:in|en)quiry)\b/i,
   },
   {
     reason: 'cohost_admin_notice',
     pattern: /\b(co-?host invitation|invite to co-?host|invited you to co-?host|accepted your invite to co-?host|removed you as a co-?host|co-?host permissions)\b/i,
   },
 ];
+
+const REVIEW_REMINDER_SUBJECT_PATTERN =
+  /\b(leave a review|write a review|left you a review|review reminder|rate your guest|how was .+['’]s stay)\b/i;
 
 const GUEST_MESSAGE_SUBJECT_PATTERNS: RegExp[] = [
   /\b(new message|message from|re:\s*(?:(?:in|en)quiry|pre-?approval|special\s+offer|reservation|booking|message|stay|request))\b/i,
@@ -652,6 +650,9 @@ function extractGuestNameFallback(
     /(?:new\s+)?message\s+from\s+([A-Z][a-zA-Z'’-]+(?:\s+[A-Z][a-zA-Z'’.-]+)?)/,
     /(?:in|en)quiry\s+from\s+([A-Z][a-zA-Z'’-]+(?:\s+[A-Z][a-zA-Z'’.-]+)?)/i,
     /reservation\s+request\s+from\s+([A-Z][a-zA-Z'’-]+(?:\s+[A-Z][a-zA-Z'’.-]+)?)/i,
+    /(?:leave|write)\s+a\s+review\s+for\s+([A-Z][a-zA-Z'’-]+(?:\s+[A-Z][a-zA-Z'’.-]+)?)/i,
+    /how\s+was\s+([A-Z][a-zA-Z'’-]+(?:\s+[A-Z][a-zA-Z'’.-]+)?)[’']s\s+stay/i,
+    /([A-Z][a-zA-Z'’-]+(?:\s+[A-Z][a-zA-Z'’.-]+)?)\s+left\s+you\s+a\s+review/i,
   ];
 
   for (const pattern of subjectPatterns) {
@@ -953,6 +954,39 @@ function looksLikeRawAirbnbTemplateShell(rawText: string): boolean {
   );
 }
 
+function isReviewReminderEmail(
+  subject: string,
+  template: string | null,
+  staticNoiseReason: string | null,
+): boolean {
+  if (staticNoiseReason === 'non_airbnb_sender' || staticNoiseReason === 'marketing_sender') {
+    return false;
+  }
+  if (REVIEW_REMINDER_SUBJECT_PATTERN.test(subject)) {
+    return true;
+  }
+  if (/^\s*reminder:\s*review\b/i.test(subject)) {
+    return true;
+  }
+  if (template && /review/i.test(template) && !staticNoiseReason) {
+    return true;
+  }
+  return false;
+}
+
+function extractReviewUrl(urls: string[], fallbackUrl: string | null): string | null {
+  const reviewUrl = urls.find((rawUrl) => {
+    const parsedUrl = parseAirbnbUrlObject(rawUrl);
+    return Boolean(
+      parsedUrl &&
+        /(?:\/users\/reviews|\/hosting\/reviews|\/reviews\/|\/leave_review)/i.test(
+          parsedUrl.pathname,
+        ),
+    );
+  });
+  return reviewUrl ?? fallbackUrl;
+}
+
 function checkStaticNoise(
   fromAddress: string,
   replyToAddress: string | null,
@@ -1097,9 +1131,13 @@ export async function parseAirbnbEmailWithMeta(
     airbnbTemplate,
     rawBody,
   );
-  const reservationUpdateType = staticNoiseReason
-    ? null
-    : detectReservationUpdateType(subject, rawBody);
+  const isReviewReminder = isReviewReminderEmail(subject, airbnbTemplate, staticNoiseReason);
+  const effectiveNoiseReason = isReviewReminder ? null : staticNoiseReason;
+  const reservationUpdateType =
+    effectiveNoiseReason || isReviewReminder
+      ? null
+      : detectReservationUpdateType(subject, rawBody);
+  const reviewUrl = isReviewReminder ? extractReviewUrl(allAirbnbUrls, airbnbThreadUrl) : null;
 
   // Extract structured messages from known Airbnb templates first
   let messages: ParsedEmailMessage[] = [];
@@ -1137,7 +1175,8 @@ export async function parseAirbnbEmailWithMeta(
         ? guestOnlyBodies.join('\n\n')
         : messages[messages.length - 1].body;
   } else if (
-    !staticNoiseReason &&
+    !effectiveNoiseReason &&
+    !isReviewReminder &&
     !reservationUpdateType &&
     !matchedStructuredTemplate &&
     !looksLikeRawAirbnbTemplateShell(rawBody)
@@ -1166,11 +1205,18 @@ export async function parseAirbnbEmailWithMeta(
   }
 
   let classification: EmailClassification;
-  let ignoreReason: string | null = staticNoiseReason;
+  let ignoreReason: string | null = effectiveNoiseReason;
   let needsHostReply = false;
 
-  if (staticNoiseReason) {
+  if (effectiveNoiseReason) {
     classification = 'ignored_noise';
+    if (!bodyText && rawBody) {
+      bodyText = rawBody.replace(/\s+/g, ' ').trim().slice(0, 240);
+    }
+  } else if (isReviewReminder) {
+    classification = 'review_reminder';
+    needsHostReply = false;
+    ignoreReason = null;
     if (!bodyText && rawBody) {
       bodyText = rawBody.replace(/\s+/g, ' ').trim().slice(0, 240);
     }
@@ -1219,6 +1265,7 @@ export async function parseAirbnbEmailWithMeta(
     airbnbThreadId,
     reservationCode,
     airbnbThreadUrl,
+    reviewUrl,
     allAirbnbUrls,
     airbnbListingId,
     listingTitleHint,

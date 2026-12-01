@@ -7,6 +7,11 @@ export interface VertexDraftOutput {
   draftReply: string;
 }
 
+export interface VertexReviewOutput {
+  publicReview: string;
+  privateFeedback: string;
+}
+
 export interface VertexExtractedFact {
   topic: string;
   value: string;
@@ -319,5 +324,50 @@ export async function parseUnrecognizedEmailWithVertex(params: {
     nights: rawNights,
     listingTitleHint: readOptStr(parsed.listingTitleHint),
     messages,
+  };
+}
+
+export async function generateReviewWithVertex(params: {
+  systemInstruction: string;
+  userPrompt: string;
+}): Promise<VertexReviewOutput | null> {
+  const client = getVertexClient();
+  if (!client) {
+    return null;
+  }
+
+  const response = await client.models.generateContent({
+    model: getVertexModelId(),
+    contents: params.userPrompt,
+    config: {
+      systemInstruction: params.systemInstruction,
+      temperature: 0.3,
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          publicReview: { type: Type.STRING },
+          privateFeedback: { type: Type.STRING },
+        },
+        required: ['publicReview', 'privateFeedback'],
+      },
+    },
+  });
+
+  const text = response.text?.trim();
+  if (!text) {
+    return null;
+  }
+
+  const parsed: unknown = JSON.parse(text);
+  if (!isRecord(parsed) || typeof parsed.publicReview !== 'string') {
+    return null;
+  }
+
+  return {
+    publicReview: parsed.publicReview.trim(),
+    privateFeedback:
+      typeof parsed.privateFeedback === 'string' ? parsed.privateFeedback.trim() : '',
   };
 }

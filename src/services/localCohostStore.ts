@@ -93,6 +93,11 @@ export interface CohostStore {
     options: MarkSentOptions,
   ): Promise<void>;
   dismissThread(propertyId: string, threadId: string): Promise<void>;
+  markThreadReviewed(
+    propertyId: string,
+    threadId: string,
+    status: 'reviewed' | 'dismissed',
+  ): Promise<void>;
   deleteThread(propertyId: string, threadId: string): Promise<void>;
   assignUnmatchedEmail(unmatchedId: string, propertyId: string): Promise<GuestThread | null>;
   deleteUnmatchedEmail(unmatchedId: string): Promise<void>;
@@ -748,6 +753,30 @@ export class LocalCohostStore implements CohostStore {
       messages: {
         ...this.snapshot.messages,
         [threadId]: existingMessages.map((msg) => ({ ...msg, unanswered: false })),
+      },
+    });
+  }
+
+  public async markThreadReviewed(
+    propertyId: string,
+    threadId: string,
+    status: 'reviewed' | 'dismissed',
+  ): Promise<void> {
+    const existingThreads = this.snapshot.threads[propertyId] ?? [];
+    const nextThreadsForProperty = existingThreads.map((thread) =>
+      thread.id === threadId
+        ? {
+            ...thread,
+            reviewStatus: status,
+          }
+        : thread,
+    );
+
+    this.commit({
+      ...this.snapshot,
+      threads: {
+        ...this.snapshot.threads,
+        [propertyId]: nextThreadsForProperty,
       },
     });
   }

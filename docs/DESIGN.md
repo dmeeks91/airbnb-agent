@@ -78,6 +78,7 @@ All mobile views live inside a centered `max-w-[420px] min-h-screen` app shell o
    * Compact **SearchInput** with an embedded `Filter` trigger tucked into the right edge opening an inline filter popover (`Status` + `Guest Stage`).
    * **Conditional Unmatched Banner** (V1 addition): Hidden when count is 0. When unmatched emails exist, renders a warm warning card allowing one-tap assignment to a property.
    * Active `Needs Reply` and `Flagged` cards sorted to the top (single-line header, stay dates, stacked unanswered guest message preview, optional `Below Min Nightly Payout` warning chip, quick `View thread` link, and quiet `Already handled` action).
+   * Quiet **Reviews Due** section between active replies and handled threads whenever post-checkout review reminders are pending (`Draft Review` primary button + `Already reviewed` dismiss).
    * Resolved / `Sent` cards collapsed to compact two-line rows underneath.
 2. **Agent Dialogue (`#viewDialogue`):**
    * Minimal sticky header with back arrow to Messages, guest name + stay dates, `View thread` link, and quiet `Already handled on Airbnb` dismiss trigger.

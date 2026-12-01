@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Plus,
   Sparkles,
+  Star,
   Trash2,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
@@ -21,6 +22,7 @@ export interface GuestThreadViewProps {
   returnTarget: 'messages' | 'dialogue';
   onBack: () => void;
   onOpenDialogue: () => void;
+  onOpenReview: () => void;
   onLogManualReply: (replyText: string) => Promise<void>;
   onDeleteThread: () => Promise<void>;
 }
@@ -32,6 +34,7 @@ export function GuestThreadView({
   returnTarget,
   onBack,
   onOpenDialogue,
+  onOpenReview,
   onLogManualReply,
   onDeleteThread,
 }: GuestThreadViewProps) {
@@ -235,14 +238,27 @@ export function GuestThreadView({
           <span>{hasActiveDraft ? 'Return to In-Progress Draft' : 'Open Agent Dialogue'}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setIsManualReplyOpen(true)}
-          className="w-full min-h-[38px] px-4 py-1.5 rounded-md bg-white border border-light-outline-variant text-light-on-surface hover:bg-stone-50 font-label text-label-md font-semibold flex items-center justify-center gap-1.5 transition"
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" />
-          <span>Log manual reply</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsManualReplyOpen(true)}
+            className="flex-1 min-h-[38px] px-3 py-1.5 rounded-md bg-white border border-light-outline-variant text-light-on-surface hover:bg-stone-50 font-label text-label-md font-semibold flex items-center justify-center gap-1.5 transition"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Log manual reply</span>
+          </button>
+
+          {thread.stage !== 'inquiry' && thread.reservationStatus !== 'canceled' && (
+            <button
+              type="button"
+              onClick={onOpenReview}
+              className="min-h-[38px] px-3 py-1.5 rounded-md bg-white border border-light-outline-variant text-light-on-surface hover:bg-stone-50 font-label text-label-md font-semibold flex items-center justify-center gap-1.5 transition shrink-0"
+            >
+              <Star className="w-4 h-4 text-warning" aria-hidden="true" />
+              <span>Draft Review</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <BottomSheet

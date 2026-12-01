@@ -219,7 +219,7 @@ describe('emailParser', () => {
     expect(parsed.stayDates).toBe('Dec 30, 2026 - Jan 2, 2027');
   });
 
-  it('ignores marketing senders, review reminders, and non-Airbnb emails', async () => {
+  it('ignores marketing senders and non-Airbnb emails, and classifies review reminders as review_reminder', async () => {
     const marketing = [
       'From: Airbnb <discover@airbnb.com>',
       'To: host@example.com',
@@ -236,6 +236,7 @@ describe('emailParser', () => {
       'Content-Type: text/plain',
       '',
       'Share how Alex did as a guest.',
+      'https://www.airbnb.com/users/reviews?thread_id=987654321',
     ].join('\r\n');
 
     const unrelated = [
@@ -248,7 +249,10 @@ describe('emailParser', () => {
     ].join('\r\n');
 
     expect((await parseAirbnbEmail(marketing)).classification).toBe('ignored_noise');
-    expect((await parseAirbnbEmail(review)).classification).toBe('ignored_noise');
+    const parsedReview = await parseAirbnbEmail(review);
+    expect(parsedReview.classification).toBe('review_reminder');
+    expect(parsedReview.guestName).toBe('Alex');
+    expect(parsedReview.reviewUrl).toContain('https://www.airbnb.com/users/reviews');
     expect((await parseAirbnbEmail(unrelated)).classification).toBe('ignored_noise');
   });
 

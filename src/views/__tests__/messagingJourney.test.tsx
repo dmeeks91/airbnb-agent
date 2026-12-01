@@ -348,4 +348,38 @@ describe('Stage 2: Core Messaging Journey (Messages, Agent Dialogue, Guest Threa
       ),
     ).toBe(true);
   });
+
+  it('surfaces Reviews Due in Messages, generates a guest review draft, and marks as reviewed', async () => {
+    const user = userEvent.setup();
+    const store = createLocalCohostStore();
+    const snapshot = store.getSnapshot();
+    const targetThread = snapshot.threads['prop-coastal-loft'].find(
+      (t) => t.id === 'thread-julian',
+    );
+    expect(targetThread).toBeDefined();
+    if (targetThread) {
+      targetThread.reviewStatus = 'due';
+      targetThread.reviewUrl = 'https://www.airbnb.com/users/reviews/thread-julian';
+    }
+
+    render(<App store={store} />);
+
+    expect(document.body.contains(screen.getByText('Reviews Due (1)'))).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Draft Review' }));
+
+    expect(document.body.contains(screen.getByText('Draft Guest Review'))).toBe(true);
+    const reviewTextarea = screen.getByLabelText('Public review draft');
+    expect(reviewTextarea instanceof HTMLTextAreaElement).toBe(true);
+    if (reviewTextarea instanceof HTMLTextAreaElement) {
+      expect(reviewTextarea.value).toContain('Julian T.');
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Minor issues' }));
+    expect(document.body.contains(screen.getByLabelText('Private note to guest (optional)'))).toBe(
+      true,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Mark as Reviewed' }));
+    expect(screen.queryByText('Reviews Due (1)')).toBeNull();
+  });
 });

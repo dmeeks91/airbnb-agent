@@ -2,6 +2,7 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { ArrowLeft, Lock, LogIn, Plus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BottomNav } from './components/BottomNav.tsx';
+import { GuestReviewSheet } from './components/GuestReviewSheet.tsx';
 import { PropertyDetailsSheet } from './components/PropertyDetailsSheet.tsx';
 import { useProperties } from './hooks/useProperties.ts';
 import { usePropertyRules } from './hooks/usePropertyRules.ts';
@@ -157,6 +158,7 @@ export function App({
   );
   const [isPropertySheetOpen, setIsPropertySheetOpen] = useState(false);
   const [editingProperty, setEditingProperty] = useState<Property | null>(null);
+  const [reviewThreadId, setReviewThreadId] = useState<string | null>(null);
 
   useEffect(() => {
     if (authGate || !isLiveFirebase) {
@@ -237,6 +239,8 @@ export function App({
     markAsSent,
     dismissAsHandled,
     deleteThread,
+    generateReviewDraft,
+    markAsReviewed,
   } = useThreads(activeStore, effectivePropertyId);
 
   const {
@@ -266,6 +270,7 @@ export function App({
   );
 
   const activeThread = getThreadById(activeThreadId);
+  const reviewThread = getThreadById(reviewThreadId);
 
   const lastSyncedLabel = ingestionHealth.lastPushAt
     ? `Synced ${formatRelativeTime(ingestionHealth.lastPushAt)}`
@@ -432,6 +437,10 @@ export function App({
                 setActiveView('thread');
               }}
               onDismissThread={(threadId) => dismissAsHandled(effectivePropertyId, threadId)}
+              onOpenReview={(threadId) => setReviewThreadId(threadId)}
+              onDismissReview={(threadId) =>
+                markAsReviewed(effectivePropertyId, threadId, 'dismissed')
+              }
               onAssignUnmatched={async (unmatchedId, targetPropertyId) => {
                 await assignUnmatched(unmatchedId, targetPropertyId);
                 selectProperty(targetPropertyId);
@@ -479,6 +488,7 @@ export function App({
               returnTarget={threadReturnTarget}
               onBack={() => setActiveView(threadReturnTarget)}
               onOpenDialogue={() => setActiveView('dialogue')}
+              onOpenReview={() => setReviewThreadId(activeThread.id)}
               onLogManualReply={async (replyText) => {
                 await markAsSent(effectivePropertyId, activeThread.id, {
                   finalText: replyText,
@@ -590,6 +600,21 @@ export function App({
           return saved;
         }}
       />
+
+      {activeProperty && (
+        <GuestReviewSheet
+          isOpen={Boolean(reviewThread)}
+          property={activeProperty}
+          thread={reviewThread ?? null}
+          onClose={() => setReviewThreadId(null)}
+          onGenerateReview={(params) =>
+            generateReviewDraft(effectivePropertyId, reviewThread?.id ?? '', params)
+          }
+          onMarkReviewed={(status) =>
+            markAsReviewed(effectivePropertyId, reviewThread?.id ?? '', status)
+          }
+        />
+      )}
     </div>
   );
 }

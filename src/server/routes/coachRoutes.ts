@@ -3,11 +3,24 @@ import type {
   ActiveCoachSession,
   CoachTurn,
   CoachTurnResponse,
+  DraftReviewResponse,
+  ReviewOutcome,
 } from '../../types/cohost.ts';
-import { buildLocalFallbackCoachTurn } from '../../utils/localDraftFallback.ts';
-import { generateDraftWithVertex, isVertexConfigured } from '../config/vertex.ts';
+import {
+  buildLocalFallbackCoachTurn,
+  buildLocalFallbackReview,
+} from '../../utils/localDraftFallback.ts';
+import {
+  generateDraftWithVertex,
+  generateReviewWithVertex,
+  isVertexConfigured,
+} from '../config/vertex.ts';
 import { requireHostAuth, type HostAuthRequest } from '../middleware/requireHostAuth.ts';
-import { buildCoachPrompt, sanitizeDraftOutput } from '../services/promptBuilder.ts';
+import {
+  buildCoachPrompt,
+  buildReviewPrompt,
+  sanitizeDraftOutput,
+} from '../services/promptBuilder.ts';
 import {
   getServerRepository,
   type CohostServerRepository,
@@ -140,6 +153,123 @@ export function createCoachRouter(deps: CoachRoutesDeps = {}): Router {
     } catch (error) {
       console.error('[coach/turn] Failed to generate draft:', error);
       const message = error instanceof Error ? error.message : 'Failed to generate draft';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  router.post('/coach/review', auth, async (req: HostAuthRequest, res) => {
+    try {
+      const repo = resolveRepo();
+      const body: unknown = req.body;
+      if (!isRecord(body)) {
+        res.status(400).json({ error: 'Invalid request body' });
+        return;
+      }
+
+      const propertyId = typeof body.propertyId === 'string' ? body.propertyId.trim() : '';
+      const threadId = typeof body.threadId === 'string' ? body.threadId.trim() : '';
+      const rawOutcome = body.outcome;
+      const outcome: ReviewOutcome =
+        rawOutcome === 'minor' || rawOutcome === 'avoid' ? rawOutcome : 'great';
+      const tags = Array.isArray(body.tags)
+        ? body.tags.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        : [];
+      const hostNote = typeof body.hostNote === 'string' ? body.hostNote.trim() : undefined;
+
+      if (!propertyId || !threadId) {
+        res.status(400).json({ error: 'propertyId and threadId are required' });
+        return;
+      }
+
+      const [property, thread, messages, voiceProfile] = await Promise.all([
+        repo.getProperty(propertyId),
+        repo.getThread(propertyId, threadId),
+        repo.listThreadMessages(propertyId, threadId),
+        repo.getVoiceProfile(),
+      ]);
+
+      if (!property || !thread) {
+        res.status(404).json({ error: 'Property or thread not found' });
+        return;
+      }
+
+      const prompt = buildReviewPrompt({
+        property,
+        thread,
+        messages,
+        voiceProfile,
+        outcome,
+        tags,
+        hostNote,
+      });
+
+      const vertexOutput = await generateReviewWithVertex({
+        systemInstruction: prompt.systemInstruction,
+        userPrompt: prompt.userPrompt,
+      });
+
+      const allowLocalStub =
+        process.env.NODE_ENV !== 'production' && !isVertexConfigured();
+
+      if (vertexOutput) {
+        const payload: DraftReviewResponse = {
+          publicReview: sanitizeDraftOutput(vertexOutput.publicReview),
+          privateFeedback: vertexOutput.privateFeedback
+            ? sanitizeDraftOutput(vertexOutput.privateFeedback)
+            : null,
+          source: 'vertex',
+        };
+        res.json(payload);
+        return;
+      }
+
+      if (allowLocalStub) {
+        const fallback = buildLocalFallbackReview({
+          property,
+          thread,
+          outcome,
+          tags,
+          hostNote,
+        });
+        const payload: DraftReviewResponse = {
+          publicReview: fallback.publicReview,
+          privateFeedback: fallback.privateFeedback,
+          source: 'local_fallback',
+        };
+        res.json(payload);
+        return;
+      }
+
+      console.error('[coach/review] Vertex AI unavailable or returned an empty response');
+      res.status(502).json({
+        error: 'AI review drafting is temporarily unavailable. Please try again in a moment.',
+      });
+    } catch (error) {
+      console.error('[coach/review] Failed to generate review:', error);
+      const message = error instanceof Error ? error.message : 'Failed to generate review';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  router.post('/threads/:id/reviewed', auth, async (req: HostAuthRequest, res) => {
+    try {
+      const repo = resolveRepo();
+      const threadId = req.params.id;
+      const body: unknown = req.body;
+      const propertyId =
+        isRecord(body) && typeof body.propertyId === 'string' ? body.propertyId.trim() : '';
+      const status =
+        isRecord(body) && body.status === 'dismissed' ? 'dismissed' : 'reviewed';
+
+      if (!propertyId) {
+        res.status(400).json({ error: 'propertyId is required' });
+        return;
+      }
+
+      await repo.markThreadReviewed(propertyId, threadId, status);
+      res.json({ ok: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to update review status';
       res.status(500).json({ error: message });
     }
   });

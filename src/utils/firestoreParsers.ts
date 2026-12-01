@@ -314,6 +314,14 @@ export function parseThreadDoc(
     lastSentBy: readNullableString(data.lastSentBy),
     discountAlert: parseDiscountAlert(data.discountAlert),
     activeCoachSession: parseActiveCoachSession(data.activeCoachSession),
+    reviewStatus:
+      data.reviewStatus === 'due' ||
+      data.reviewStatus === 'reviewed' ||
+      data.reviewStatus === 'dismissed'
+        ? data.reviewStatus
+        : null,
+    reviewUrl: readNullableString(data.reviewUrl),
+    reviewRequestedAt: readNullableString(data.reviewRequestedAt),
   };
 }
 
@@ -422,7 +430,12 @@ export function parseIngestionHealthDoc(
 }
 
 function parseEmailClassification(value: unknown): EmailClassification {
-  if (value === 'host_reply_sync' || value === 'ignored_noise') {
+  if (
+    value === 'host_reply_sync' ||
+    value === 'reservation_update' ||
+    value === 'review_reminder' ||
+    value === 'ignored_noise'
+  ) {
     return value;
   }
   return 'guest_message';

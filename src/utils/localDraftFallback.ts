@@ -3,6 +3,7 @@ import type {
   GuestThread,
   HouseRule,
   Property,
+  ReviewOutcome,
   ThreadMessage,
   VoiceProfile,
 } from '../types/cohost.ts';
@@ -172,5 +173,75 @@ export function buildLocalFallbackCoachTurn(params: {
     originalDraft: fullDraft,
     editedByUser: false,
     createdAt: new Date().toISOString(),
+  };
+}
+
+export function buildLocalFallbackReview(params: {
+  property: Property;
+  thread: GuestThread;
+  outcome: ReviewOutcome;
+  tags: readonly string[];
+  hostNote?: string;
+}): { publicReview: string; privateFeedback: string | null } {
+  const { property, thread, outcome, tags, hostNote } = params;
+  const guestName = thread.guestName.trim() || 'Guest';
+  const cleanNote = hostNote?.trim() ?? '';
+  const hasTag = (tag: string) => tags.includes(tag);
+
+  if (outcome === 'great') {
+    const parts: string[] = [`${guestName} was a great guest at ${property.name}.`];
+    if (hasTag('Great communication')) {
+      parts.push('Communication was easy from booking through checkout.');
+    }
+    if (cleanNote) {
+      parts.push(cleanNote.endsWith('.') ? cleanNote : `${cleanNote}.`);
+    } else if (hasTag('Clean & tidy')) {
+      parts.push('They left the place clean and tidy.');
+    } else if (hasTag('Followed house rules')) {
+      parts.push('They followed all house rules.');
+    }
+    parts.push('Happy to host them again anytime.');
+    return {
+      publicReview: sanitizeDraftOutput(parts.join(' ')),
+      privateFeedback: null,
+    };
+  }
+
+  if (outcome === 'minor') {
+    const parts: string[] = [
+      `${guestName} communicated well and seemed to enjoy their stay at ${property.name}.`,
+    ];
+    if (hasTag('Extra cleaning needed') || hasTag('Late checkout')) {
+      parts.push('A few checkout items needed extra attention, though overall things went smoothly.');
+    } else {
+      parts.push('There were a couple of minor items at checkout, but overall they were polite guests.');
+    }
+    const privateNote =
+      cleanNote ||
+      'Thanks for staying with us. Just a quick note for future stays to double-check the checkout instructions before heading out.';
+    return {
+      publicReview: sanitizeDraftOutput(parts.join(' ')),
+      privateFeedback: sanitizeDraftOutput(privateNote),
+    };
+  }
+
+  const publicParts: string[] = [
+    `Unfortunately this stay at ${property.name} was not a good fit.`,
+  ];
+  if (hasTag('Extra cleaning needed')) {
+    publicParts.push('Checkout required significant extra cleaning.');
+  }
+  if (hasTag('Late checkout')) {
+    publicParts.push('Checkout timing was not respected.');
+  }
+  if (!hasTag('Extra cleaning needed') && !hasTag('Late checkout')) {
+    publicParts.push('House rules were not followed during the stay.');
+  }
+  const privateAvoid =
+    cleanNote ||
+    'Leaving the home in that condition created extra turnaround work for our team.';
+  return {
+    publicReview: sanitizeDraftOutput(publicParts.join(' ')),
+    privateFeedback: sanitizeDraftOutput(privateAvoid),
   };
 }

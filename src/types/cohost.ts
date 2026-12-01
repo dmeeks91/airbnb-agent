@@ -6,6 +6,7 @@ export type EmailClassification =
   | 'guest_message'
   | 'host_reply_sync'
   | 'reservation_update'
+  | 'review_reminder'
   | 'ignored_noise';
 
 export interface ParsedEmailMessage {
@@ -38,6 +39,7 @@ export interface ParsedAirbnbEmail {
   airbnbThreadId: string | null;
   reservationCode: string | null;
   airbnbThreadUrl: string | null;
+  reviewUrl?: string | null;
   allAirbnbUrls: string[];
   airbnbListingId: string | null;
   listingTitleHint: string | null;
@@ -157,6 +159,10 @@ export interface HouseRule {
 
 export type ThreadStatus = 'needs_reply' | 'flagged' | 'sent' | 'dismissed';
 
+export type ReviewStatus = 'due' | 'reviewed' | 'dismissed';
+
+export type ReviewOutcome = 'great' | 'minor' | 'avoid';
+
 export interface CoachTurn {
   id: string;
   sender: 'agent' | 'host';
@@ -193,6 +199,9 @@ export interface GuestThread {
   lastSentBy: string | null;
   discountAlert: DiscountAlert | null;
   activeCoachSession: ActiveCoachSession | null;
+  reviewStatus?: ReviewStatus | null;
+  reviewUrl?: string | null;
+  reviewRequestedAt?: string | null;
 }
 
 export interface ThreadSystemEvent {
@@ -311,6 +320,25 @@ export interface MarkThreadSentRequest {
 
 export interface DismissThreadRequest {
   propertyId: string;
+}
+
+export interface DraftReviewRequest {
+  propertyId: string;
+  threadId: string;
+  outcome: ReviewOutcome;
+  tags: string[];
+  hostNote?: string;
+}
+
+export interface DraftReviewResponse {
+  publicReview: string;
+  privateFeedback: string | null;
+  source: 'vertex' | 'local_fallback';
+}
+
+export interface MarkThreadReviewedRequest {
+  propertyId: string;
+  status: 'reviewed' | 'dismissed';
 }
 
 export interface ExtractKnowledgeResponse {

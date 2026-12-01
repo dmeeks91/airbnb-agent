@@ -175,7 +175,10 @@ export async function runGmailBackfill(
       });
     } else if (result.outcome === 'host_reply_synced') {
       syncedHostReplies++;
-    } else if (result.outcome === 'reservation_update_ingested') {
+    } else if (
+      result.outcome === 'reservation_update_ingested' ||
+      result.outcome === 'review_reminder_ingested'
+    ) {
       reservationUpdates++;
     } else if (result.outcome === 'ignored_noise') {
       ignoredNoise++;

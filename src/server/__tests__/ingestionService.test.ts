@@ -597,4 +597,31 @@ describe('IngestionService (dual-inbox dedupe, co-host sync, pending merge, mid-
     const updatedAudit = await repo.listIgnoredEmails();
     expect(updatedAudit[0].restored).toBe(true);
   });
+
+  it('ingests post-checkout review_reminder emails onto the matching thread without triggering urgent push', async () => {
+    const { service, repo, alerts } = createHarness();
+
+    const reviewRaw = [
+      'From: Airbnb <automated@airbnb.com>',
+      'To: host@example.com',
+      'Subject: Leave a review for Jordan',
+      'Date: Mon, 23 Nov 2026 15:00:00 +0000',
+      'Content-Type: text/plain; charset="UTF-8"',
+      '',
+      'How was Jordan’s stay at Coastal Loft (Nov 20 - 23)?',
+      'https://www.airbnb.com/users/reviews?thread_id=thread-jordan-1',
+      'https://www.airbnb.com/rooms/900000000000000001',
+    ].join('\r\n');
+
+    const result = await service.processRawEmail(reviewRaw, 'gm-review-1');
+    expect(result.outcome).toBe('review_reminder_ingested');
+    expect(alerts).toHaveLength(0);
+
+    const allThreads = await repo.listAllThreads();
+    expect(allThreads).toHaveLength(1);
+    expect(allThreads[0].reviewStatus).toBe('due');
+    expect(allThreads[0].reviewUrl).toContain('https://www.airbnb.com/users/reviews');
+    expect(allThreads[0].status).toBe('sent');
+    expect(allThreads[0].unansweredCount).toBe(0);
+  });
 });

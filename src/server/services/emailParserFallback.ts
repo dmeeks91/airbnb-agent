@@ -41,7 +41,8 @@ export async function parseAirbnbEmailHybrid(
     !isAirbnbSender ||
     matchedStructuredTemplate ||
     isStaticNoise ||
-    parsed.classification === 'reservation_update'
+    parsed.classification === 'reservation_update' ||
+    parsed.classification === 'review_reminder'
   ) {
     return parsed;
   }

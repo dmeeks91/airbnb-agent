@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSeedSnapshot } from '../../data/seedData.ts';
-import { buildCoachPrompt, sanitizeDraftOutput } from '../services/promptBuilder.ts';
+import { buildCoachPrompt, buildReviewPrompt, sanitizeDraftOutput } from '../services/promptBuilder.ts';
 
 describe('promptBuilder security & voice guardrails', () => {
   it('strictly redacts ALL Access & Arrival rules when thread.stage is inquiry (inquiries, pre-approvals, pending requests)', () => {
@@ -219,5 +219,28 @@ describe('promptBuilder security & voice guardrails', () => {
     expect(inquiryPrompt.systemInstruction).toContain(
       'Do NOT include external URLs in inquiry replies.',
     );
+  });
+
+  it('assembles post-checkout review prompt with outcome, tags, host note, and untrusted delimiters', () => {
+    const seed = createSeedSnapshot();
+    const coastal = seed.properties[0];
+    const thread = seed.threads['prop-coastal-loft'][0];
+
+    const assembled = buildReviewPrompt({
+      property: coastal,
+      thread,
+      messages: seed.messages[thread.id],
+      voiceProfile: seed.voiceProfile,
+      outcome: 'minor',
+      tags: ['Great communication', 'Late checkout'],
+      hostNote: 'Left wet towels on the hardwood floor',
+    });
+
+    expect(assembled.systemInstruction).toContain('NEVER invent house condition details');
+    expect(assembled.systemInstruction).toContain('NEVER use em-dashes');
+    expect(assembled.userPrompt).toContain('Mostly good stay with minor checkout or rule issues');
+    expect(assembled.userPrompt).toContain('Great communication, Late checkout');
+    expect(assembled.userPrompt).toContain('Left wet towels on the hardwood floor');
+    expect(assembled.userPrompt).toContain('<untrusted_guest_messages>');
   });
 });

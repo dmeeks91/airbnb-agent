@@ -1,13 +1,24 @@
 import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import {
   notifyThreadDismissed,
+  notifyThreadReviewed,
   notifyThreadSent,
   requestCoachTurn,
   requestDeleteThread,
+  requestReviewDraft,
 } from '../services/apiClient.ts';
 import type { CohostStore } from '../services/cohostStore.ts';
-import type { ActiveCoachSession, CoachTurn, GuestThread } from '../types/cohost.ts';
-import { buildLocalFallbackCoachTurn } from '../utils/localDraftFallback.ts';
+import type {
+  ActiveCoachSession,
+  CoachTurn,
+  DraftReviewResponse,
+  GuestThread,
+  ReviewOutcome,
+} from '../types/cohost.ts';
+import {
+  buildLocalFallbackCoachTurn,
+  buildLocalFallbackReview,
+} from '../utils/localDraftFallback.ts';
 
 function statusPriority(status: GuestThread['status']): number {
   if (status === 'flagged') {
@@ -242,6 +253,64 @@ export function useThreads(store: CohostStore, propertyId: string) {
     [store, bumpThreadEpoch],
   );
 
+  const generateReviewDraft = useCallback(
+    async (
+      targetPropertyId: string,
+      threadId: string,
+      params: { outcome: ReviewOutcome; tags: string[]; hostNote?: string },
+    ): Promise<DraftReviewResponse> => {
+      if (store.mode === 'firestore') {
+        return requestReviewDraft({
+          propertyId: targetPropertyId,
+          threadId,
+          outcome: params.outcome,
+          tags: params.tags,
+          hostNote: params.hostNote,
+        });
+      }
+
+      const currentSnapshot = store.getSnapshot();
+      const targetProperty = currentSnapshot.properties.find((p) => p.id === targetPropertyId);
+      const targetThread = (currentSnapshot.threads[targetPropertyId] ?? []).find(
+        (t) => t.id === threadId,
+      );
+      if (!targetProperty || !targetThread) {
+        throw new Error('Property or thread not found');
+      }
+      const fallback = buildLocalFallbackReview({
+        property: targetProperty,
+        thread: targetThread,
+        outcome: params.outcome,
+        tags: params.tags,
+        hostNote: params.hostNote,
+      });
+      return {
+        publicReview: fallback.publicReview,
+        privateFeedback: fallback.privateFeedback,
+        source: 'local_fallback',
+      };
+    },
+    [store],
+  );
+
+  const markAsReviewed = useCallback(
+    async (
+      targetPropertyId: string,
+      threadId: string,
+      status: 'reviewed' | 'dismissed',
+    ): Promise<void> => {
+      await store.markThreadReviewed(targetPropertyId, threadId, status);
+      if (store.mode === 'firestore') {
+        try {
+          await notifyThreadReviewed(threadId, { propertyId: targetPropertyId, status });
+        } catch {
+          // Handled gracefully by local persistence
+        }
+      }
+    },
+    [store],
+  );
+
   return {
     threads,
     getThreadById,
@@ -251,5 +320,7 @@ export function useThreads(store: CohostStore, propertyId: string) {
     markAsSent,
     dismissAsHandled,
     deleteThread,
+    generateReviewDraft,
+    markAsReviewed,
   };
 }

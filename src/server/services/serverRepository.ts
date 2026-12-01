@@ -63,6 +63,11 @@ export interface CohostServerRepository extends IngestionStorageAdapter {
     options: MarkSentOptions,
   ): Promise<void>;
   dismissThread(propertyId: string, threadId: string): Promise<void>;
+  markThreadReviewed(
+    propertyId: string,
+    threadId: string,
+    status: 'reviewed' | 'dismissed',
+  ): Promise<void>;
   deleteThread(propertyId: string, threadId: string): Promise<boolean>;
   assignUnmatchedEmail(unmatchedId: string, propertyId: string): Promise<GuestThread | null>;
   deleteUnmatchedEmail(unmatchedId: string): Promise<boolean>;
@@ -363,6 +368,14 @@ export class InMemoryServerRepository implements CohostServerRepository {
 
   public async dismissThread(propertyId: string, threadId: string): Promise<void> {
     await this.store.dismissThread(propertyId, threadId);
+  }
+
+  public async markThreadReviewed(
+    propertyId: string,
+    threadId: string,
+    status: 'reviewed' | 'dismissed',
+  ): Promise<void> {
+    await this.store.markThreadReviewed(propertyId, threadId, status);
   }
 
   public async deleteThread(propertyId: string, threadId: string): Promise<boolean> {
@@ -816,6 +829,20 @@ class FirestoreServerRepository implements CohostServerRepository {
       markAllExistingAnswered: true,
     });
     await this.recomputePropertyCounters(propertyId);
+  }
+
+  public async markThreadReviewed(
+    propertyId: string,
+    threadId: string,
+    status: 'reviewed' | 'dismissed',
+  ): Promise<void> {
+    const admin = getFirebaseAdminServices();
+    if (!admin) {
+      return this.fallback.markThreadReviewed(propertyId, threadId, status);
+    }
+    await admin.db
+      .doc(`properties/${propertyId}/threads/${threadId}`)
+      .set({ reviewStatus: status }, { merge: true });
   }
 
   public async deleteThread(propertyId: string, threadId: string): Promise<boolean> {
