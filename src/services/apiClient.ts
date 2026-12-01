@@ -339,6 +339,10 @@ export async function requestReviewDraft(
         typeof raw.privateFeedback === 'string' && raw.privateFeedback.trim().length > 0
           ? raw.privateFeedback
           : null,
+      coachNote:
+        typeof raw.coachNote === 'string' && raw.coachNote.trim().length > 0
+          ? raw.coachNote
+          : null,
       source: raw.source === 'vertex' ? 'vertex' : 'local_fallback',
     };
   });

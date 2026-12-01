@@ -228,19 +228,25 @@ describe('promptBuilder security & voice guardrails', () => {
 
     const assembled = buildReviewPrompt({
       property: coastal,
-      thread,
+      thread: { ...thread, guestCount: '4 guests (family)' },
       messages: seed.messages[thread.id],
       voiceProfile: seed.voiceProfile,
       outcome: 'minor',
       tags: ['Great communication', 'Late checkout'],
       hostNote: 'Left wet towels on the hardwood floor',
+      priorReviewDraft: 'Julian was a polite guest.',
+      instruction: 'Mention they stayed with family and soften the checkout note',
     });
 
     expect(assembled.systemInstruction).toContain('NEVER invent house condition details');
     expect(assembled.systemInstruction).toContain('NEVER use em-dashes');
+    expect(assembled.systemInstruction).toContain('GUEST COUNT');
+    expect(assembled.userPrompt).toContain('GUEST COUNT: 4 guests (family)');
     expect(assembled.userPrompt).toContain('Mostly good stay with minor checkout or rule issues');
     expect(assembled.userPrompt).toContain('Great communication, Late checkout');
     expect(assembled.userPrompt).toContain('Left wet towels on the hardwood floor');
+    expect(assembled.userPrompt).toContain('CURRENT REVIEW DRAFT:');
+    expect(assembled.userPrompt).toContain('HOST REFINEMENT INSTRUCTION: Mention they stayed with family');
     expect(assembled.userPrompt).toContain('<untrusted_guest_messages>');
   });
 });

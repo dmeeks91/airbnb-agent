@@ -265,6 +265,37 @@ export function findMatchingThread(
     });
   }
 
+  // Tier 4 (review_reminder only): Airbnb review reminders often use first name only
+  // (e.g. "Leave a review for Alex") and may omit thread_id or stayDates.
+  if (parsed.classification === 'review_reminder' && normGuest) {
+    const incomingFirstName = normGuest.split(' ')[0] ?? '';
+    const TWENTY_ONE_DAYS_MS = 21 * 24 * 60 * 60 * 1000;
+    if (incomingFirstName.length >= 2) {
+      const candidates = propertyThreads
+        .filter((thread) => {
+          if (thread.reservationStatus === 'canceled') {
+            return false;
+          }
+          const threadFirstName = normalizeGuestName(thread.guestName).split(' ')[0] ?? '';
+          if (threadFirstName !== incomingFirstName) {
+            return false;
+          }
+          if (normDates && thread.stayDates && normalizeStayDates(thread.stayDates) !== normDates) {
+            return false;
+          }
+          const existingTime = Date.parse(thread.lastMessageAt) || 0;
+          return Math.abs(parsedTime - existingTime) <= TWENTY_ONE_DAYS_MS;
+        })
+        .sort(
+          (a, b) =>
+            (Date.parse(b.lastMessageAt) || 0) - (Date.parse(a.lastMessageAt) || 0),
+        );
+      if (candidates[0]) {
+        return candidates[0];
+      }
+    }
+  }
+
   return undefined;
 }
 
@@ -565,7 +596,7 @@ export class IngestionService {
       const updatedThread: GuestThread = {
         id: threadId,
         propertyId: property.id,
-        guestName: mergedGuestName,
+        guestName: existingThread?.guestName ?? mergedGuestName,
         guestCount: mergedGuestCount,
         stayDates: mergedStayDates,
         nights: mergedNights,
@@ -633,7 +664,7 @@ export class IngestionService {
       const updatedThread: GuestThread = {
         id: threadId,
         propertyId: property.id,
-        guestName: mergedGuestName,
+        guestName: existingThread?.guestName ?? mergedGuestName,
         guestCount: mergedGuestCount,
         stayDates: mergedStayDates,
         nights: mergedNights,
@@ -775,7 +806,7 @@ export class IngestionService {
       const updatedThread: GuestThread = {
         id: threadId,
         propertyId: property.id,
-        guestName: mergedGuestName,
+        guestName: existingThread?.guestName ?? mergedGuestName,
         guestCount: mergedGuestCount,
         stayDates: mergedStayDates,
         nights: mergedNights,

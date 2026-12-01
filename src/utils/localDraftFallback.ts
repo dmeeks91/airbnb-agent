@@ -179,37 +179,116 @@ export function buildLocalFallbackCoachTurn(params: {
 export function buildLocalFallbackReview(params: {
   property: Property;
   thread: GuestThread;
+  messages?: readonly ThreadMessage[];
   outcome: ReviewOutcome;
   tags: readonly string[];
   hostNote?: string;
-}): { publicReview: string; privateFeedback: string | null } {
-  const { property, thread, outcome, tags, hostNote } = params;
+  instruction?: string;
+  priorReviewDraft?: string;
+}): { publicReview: string; privateFeedback: string | null; coachNote: string } {
+  const {
+    property,
+    thread,
+    messages = [],
+    outcome,
+    tags,
+    hostNote,
+    instruction,
+    priorReviewDraft,
+  } = params;
   const guestName = thread.guestName.trim() || 'Guest';
   const cleanNote = hostNote?.trim() ?? '';
+  const cleanInstruction = instruction?.trim() ?? '';
   const hasTag = (tag: string) => tags.includes(tag);
 
+  const guestText = messages
+    .filter((m) => m.sender === 'guest')
+    .map((m) => m.body)
+    .join(' ')
+    .toLowerCase();
+  const mentionsFamily = /\b(family|kids|children|parents|mom|dad|wife|husband|relatives)\b/.test(
+    guestText,
+  );
+  const groupMatch = thread.guestCount?.match(/(\d+)/);
+  const groupCount = groupMatch ? Number.parseInt(groupMatch[1], 10) : 1;
+  const isGroupStay = mentionsFamily || groupCount > 1;
+  const guestSubject = mentionsFamily
+    ? `${guestName} and their family`
+    : isGroupStay
+      ? `${guestName} and their group`
+      : guestName;
+  const guestPronoun = isGroupStay ? 'They' : 'They';
+
+  const messageCount = messages.filter((m) => m.sender !== 'system').length;
+  const contextParts: string[] = [];
+  if (messageCount > 0) {
+    contextParts.push(`${messageCount} thread message${messageCount === 1 ? '' : 's'}`);
+  }
+  if (mentionsFamily) {
+    contextParts.push('family trip');
+  } else if (thread.guestCount) {
+    contextParts.push(thread.guestCount);
+  }
+
+  if (cleanInstruction && priorReviewDraft?.trim()) {
+    const base = priorReviewDraft.trim();
+    const lowerInst = cleanInstruction.toLowerCase();
+    let adjusted = base;
+    if (lowerInst.includes('shorter') || lowerInst.includes('concise')) {
+      const firstTwo = base
+        .split(/(?<=[.!?])\s+/)
+        .slice(0, 2)
+        .join(' ');
+      adjusted = `${firstTwo} Happy to host ${isGroupStay ? 'them' : guestName} again.`;
+    } else if (lowerInst.includes('family') && !base.toLowerCase().includes('family')) {
+      adjusted = base.replace(guestName, `${guestName} and their family`);
+    } else {
+      const sentence = cleanInstruction.endsWith('.')
+        ? cleanInstruction
+        : `${cleanInstruction}.`;
+      adjusted = `${base} ${sentence}`;
+    }
+    return {
+      publicReview: sanitizeDraftOutput(adjusted),
+      privateFeedback:
+        outcome === 'great'
+          ? null
+          : sanitizeDraftOutput(
+              cleanNote ||
+                'Thanks for staying with us. Just a quick note for future stays to double-check the checkout instructions.',
+            ),
+      coachNote: `Updated draft with your instruction: "${cleanInstruction}"`,
+    };
+  }
+
+  const baseCoachNote =
+    contextParts.length > 0
+      ? `Grounded in ${contextParts.join(' and ')}.`
+      : `Drafted from stay details for ${property.name}.`;
+
   if (outcome === 'great') {
-    const parts: string[] = [`${guestName} was a great guest at ${property.name}.`];
-    if (hasTag('Great communication')) {
+    const parts: string[] = [`${guestSubject} were great guests at ${property.name}.`];
+    if (hasTag('Great communication') || messageCount > 0) {
       parts.push('Communication was easy from booking through checkout.');
     }
     if (cleanNote) {
       parts.push(cleanNote.endsWith('.') ? cleanNote : `${cleanNote}.`);
     } else if (hasTag('Clean & tidy')) {
-      parts.push('They left the place clean and tidy.');
+      parts.push(`${guestPronoun} left the place clean and tidy.`);
     } else if (hasTag('Followed house rules')) {
-      parts.push('They followed all house rules.');
+      parts.push(`${guestPronoun} followed all house rules.`);
     }
     parts.push('Happy to host them again anytime.');
     return {
       publicReview: sanitizeDraftOutput(parts.join(' ')),
       privateFeedback: null,
+      coachNote: baseCoachNote,
     };
   }
 
   if (outcome === 'minor') {
     const parts: string[] = [
-      `${guestName} communicated well and seemed to enjoy their stay at ${property.name}.`,
+      `${guestSubject} communicated well and seemed to enjoy their stay at ${property.name}.`,
     ];
     if (hasTag('Extra cleaning needed') || hasTag('Late checkout')) {
       parts.push('A few checkout items needed extra attention, though overall things went smoothly.');
@@ -222,6 +301,7 @@ export function buildLocalFallbackReview(params: {
     return {
       publicReview: sanitizeDraftOutput(parts.join(' ')),
       privateFeedback: sanitizeDraftOutput(privateNote),
+      coachNote: baseCoachNote,
     };
   }
 
@@ -243,5 +323,6 @@ export function buildLocalFallbackReview(params: {
   return {
     publicReview: sanitizeDraftOutput(publicParts.join(' ')),
     privateFeedback: sanitizeDraftOutput(privateAvoid),
+    coachNote: baseCoachNote,
   };
 }

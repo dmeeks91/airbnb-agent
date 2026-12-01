@@ -175,6 +175,12 @@ export function createCoachRouter(deps: CoachRoutesDeps = {}): Router {
         ? body.tags.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
         : [];
       const hostNote = typeof body.hostNote === 'string' ? body.hostNote.trim() : undefined;
+      const instruction =
+        typeof body.instruction === 'string' ? body.instruction.trim() : undefined;
+      const priorReviewDraft =
+        typeof body.priorReviewDraft === 'string' ? body.priorReviewDraft.trim() : undefined;
+      const priorPrivateFeedback =
+        typeof body.priorPrivateFeedback === 'string' ? body.priorPrivateFeedback.trim() : null;
 
       if (!propertyId || !threadId) {
         res.status(400).json({ error: 'propertyId and threadId are required' });
@@ -201,6 +207,9 @@ export function createCoachRouter(deps: CoachRoutesDeps = {}): Router {
         outcome,
         tags,
         hostNote,
+        instruction,
+        priorReviewDraft,
+        priorPrivateFeedback,
       });
 
       const vertexOutput = await generateReviewWithVertex({
@@ -217,6 +226,7 @@ export function createCoachRouter(deps: CoachRoutesDeps = {}): Router {
           privateFeedback: vertexOutput.privateFeedback
             ? sanitizeDraftOutput(vertexOutput.privateFeedback)
             : null,
+          coachNote: vertexOutput.coachNote || null,
           source: 'vertex',
         };
         res.json(payload);
@@ -227,13 +237,17 @@ export function createCoachRouter(deps: CoachRoutesDeps = {}): Router {
         const fallback = buildLocalFallbackReview({
           property,
           thread,
+          messages,
           outcome,
           tags,
           hostNote,
+          instruction,
+          priorReviewDraft,
         });
         const payload: DraftReviewResponse = {
           publicReview: fallback.publicReview,
           privateFeedback: fallback.privateFeedback,
+          coachNote: fallback.coachNote,
           source: 'local_fallback',
         };
         res.json(payload);

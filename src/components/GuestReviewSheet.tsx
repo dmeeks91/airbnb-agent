@@ -1,5 +1,12 @@
-import { Check, Copy, ExternalLink, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import {
+  ArrowUp,
+  Check,
+  Copy,
+  ExternalLink,
+  MessageSquareText,
+  RefreshCw,
+} from 'lucide-react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type {
   DraftReviewResponse,
   GuestThread,
@@ -25,6 +32,9 @@ export interface GuestReviewSheetProps {
     outcome: ReviewOutcome;
     tags: string[];
     hostNote?: string;
+    instruction?: string;
+    priorReviewDraft?: string;
+    priorPrivateFeedback?: string | null;
   }) => Promise<DraftReviewResponse>;
   onMarkReviewed: (status: 'reviewed' | 'dismissed') => Promise<void>;
 }
@@ -45,17 +55,22 @@ export function GuestReviewSheet({
   const [hostNote, setHostNote] = useState('');
   const [publicReview, setPublicReview] = useState('');
   const [privateFeedback, setPrivateFeedback] = useState('');
+  const [coachNote, setCoachNote] = useState<string | null>(null);
+  const [iterateInput, setIterateInput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   const runGeneration = useCallback(
-    async (
-      nextOutcome: ReviewOutcome,
-      nextTags: string[],
-      nextNote: string,
-    ): Promise<void> => {
+    async (params: {
+      nextOutcome: ReviewOutcome;
+      nextTags: string[];
+      nextNote: string;
+      instruction?: string;
+      priorDraft?: string;
+      priorPrivate?: string;
+    }): Promise<void> => {
       if (!thread) {
         return;
       }
@@ -63,17 +78,21 @@ export function GuestReviewSheet({
       setGenerateError(null);
       try {
         const result = await onGenerateReview({
-          outcome: nextOutcome,
-          tags: nextTags,
-          hostNote: nextNote.trim() || undefined,
+          outcome: params.nextOutcome,
+          tags: params.nextTags,
+          hostNote: params.nextNote.trim() || undefined,
+          instruction: params.instruction?.trim() || undefined,
+          priorReviewDraft: params.priorDraft?.trim() || undefined,
+          priorPrivateFeedback: params.priorPrivate?.trim() || null,
         });
         setPublicReview(result.publicReview);
         setPrivateFeedback(result.privateFeedback ?? '');
+        setCoachNote(result.coachNote);
       } catch (error: unknown) {
         const message =
           error instanceof Error && error.message.trim()
             ? error.message.trim()
-            : 'Could not draft review. Tap Refresh Review Draft to try again.';
+            : 'Could not draft review. Try again in a moment.';
         setGenerateError(message);
       } finally {
         setIsGenerating(false);
@@ -91,9 +110,15 @@ export function GuestReviewSheet({
     setOutcome(initialOutcome);
     setSelectedTags(initialTags);
     setHostNote('');
+    setIterateInput('');
+    setCoachNote(null);
     setCopied(false);
     setGenerateError(null);
-    void runGeneration(initialOutcome, initialTags, '');
+    void runGeneration({
+      nextOutcome: initialOutcome,
+      nextTags: initialTags,
+      nextNote: '',
+    });
   }, [isOpen, thread?.id, runGeneration, thread]);
 
   if (!thread) {
@@ -103,7 +128,7 @@ export function GuestReviewSheet({
   const subtitleParts = [
     thread.guestName,
     thread.stayDates ?? null,
-    thread.nights ? `${thread.nights} nights` : null,
+    thread.guestCount ?? (thread.nights ? `${thread.nights} nights` : null),
   ].filter((part): part is string => Boolean(part));
 
   const reviewTargetUrl =
@@ -113,7 +138,11 @@ export function GuestReviewSheet({
 
   const handleOutcomeChange = (nextOutcome: ReviewOutcome) => {
     setOutcome(nextOutcome);
-    void runGeneration(nextOutcome, selectedTags, hostNote);
+    void runGeneration({
+      nextOutcome,
+      nextTags: selectedTags,
+      nextNote: hostNote,
+    });
   };
 
   const handleToggleTag = (tag: string) => {
@@ -121,7 +150,42 @@ export function GuestReviewSheet({
       ? selectedTags.filter((item) => item !== tag)
       : [...selectedTags, tag];
     setSelectedTags(nextTags);
-    void runGeneration(outcome, nextTags, hostNote);
+    void runGeneration({
+      nextOutcome: outcome,
+      nextTags,
+      nextNote: hostNote,
+    });
+  };
+
+  const handleIterateSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = iterateInput.trim();
+    if (!trimmed || isGenerating) {
+      return;
+    }
+    setIterateInput('');
+    await runGeneration({
+      nextOutcome: outcome,
+      nextTags: selectedTags,
+      nextNote: hostNote,
+      instruction: trimmed,
+      priorDraft: publicReview,
+      priorPrivate: privateFeedback,
+    });
+  };
+
+  const handleQuickIterate = (instruction: string) => {
+    if (isGenerating) {
+      return;
+    }
+    void runGeneration({
+      nextOutcome: outcome,
+      nextTags: selectedTags,
+      nextNote: hostNote,
+      instruction,
+      priorDraft: publicReview,
+      priorPrivate: privateFeedback,
+    });
   };
 
   const handleCopyAndOpen = async () => {
@@ -228,28 +292,46 @@ export function GuestReviewSheet({
           >
             Checkout or cleaner note (optional)
           </label>
-          <input
-            id="review-host-note"
-            type="text"
-            value={hostNote}
-            onChange={(event) => setHostNote(event.target.value)}
-            placeholder="e.g. Stripped beds, or left wet towels on wood floor..."
-            className="w-full px-3 py-2 bg-white border border-light-outline-variant rounded-md text-body-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary/20"
-          />
+          <div className="flex items-center gap-2">
+            <input
+              id="review-host-note"
+              type="text"
+              value={hostNote}
+              onChange={(event) => setHostNote(event.target.value)}
+              placeholder="e.g. Stripped beds, or left wet towels on wood floor..."
+              className="flex-1 px-3 py-2 bg-white border border-light-outline-variant rounded-md text-body-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary/20"
+            />
+            <button
+              type="button"
+              disabled={isGenerating}
+              onClick={() =>
+                void runGeneration({
+                  nextOutcome: outcome,
+                  nextTags: selectedTags,
+                  nextNote: hostNote,
+                })
+              }
+              aria-label="Refresh review draft"
+              title="Refresh review draft"
+              className="w-9 h-9 rounded-md bg-light-primary-container border border-light-outline-variant text-light-on-surface flex items-center justify-center shrink-0 hover:bg-slate-200/70 disabled:opacity-50 transition"
+            >
+              <RefreshCw
+                className={`w-4 h-4 ${isGenerating ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          </div>
         </div>
 
-        <button
-          type="button"
-          disabled={isGenerating}
-          onClick={() => void runGeneration(outcome, selectedTags, hostNote)}
-          className="w-full min-h-[38px] px-3 py-1.5 rounded-md bg-light-primary-container border border-light-outline-variant text-light-on-surface font-label text-label-md font-semibold flex items-center justify-center gap-1.5 hover:bg-slate-200/70 disabled:opacity-50 transition"
-        >
-          <RefreshCw
-            className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`}
-            aria-hidden="true"
-          />
-          <span>{isGenerating ? 'Drafting review...' : 'Refresh Review Draft'}</span>
-        </button>
+        {coachNote && (
+          <div className="px-3 py-2 rounded-md bg-light-primary-container border border-light-outline-variant text-[12px] text-light-secondary flex items-start gap-2">
+            <MessageSquareText
+              className="w-4 h-4 text-light-primary shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <span>{coachNote}</span>
+          </div>
+        )}
 
         {generateError && (
           <p className="text-body-sm text-warning bg-warning-surface border border-amber-300 rounded-md px-3 py-2">
@@ -295,6 +377,46 @@ export function GuestReviewSheet({
             />
           </div>
         )}
+
+        <form onSubmit={(event) => void handleIterateSubmit(event)} className="flex flex-col gap-1.5">
+          <label
+            htmlFor="review-iterate-input"
+            className="font-label text-label-sm uppercase tracking-wider text-light-secondary font-semibold"
+          >
+            Iterate with Co-Host
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              id="review-iterate-input"
+              type="text"
+              value={iterateInput}
+              onChange={(event) => setIterateInput(event.target.value)}
+              placeholder="e.g. Mention they stayed with family, or make it shorter..."
+              className="flex-1 px-3 py-2 bg-white border border-light-outline-variant rounded-md text-body-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary/20"
+            />
+            <button
+              type="submit"
+              disabled={iterateInput.trim().length === 0 || isGenerating}
+              aria-label="Refine review draft"
+              className="w-9 h-9 rounded-md bg-light-primary text-white flex items-center justify-center shrink-0 hover:opacity-95 disabled:opacity-40 transition"
+            >
+              <ArrowUp className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {['Make it shorter', 'Mention family stay'].map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                disabled={isGenerating}
+                onClick={() => handleQuickIterate(chip)}
+                className="px-2 py-0.5 rounded-md bg-white border border-light-outline-variant text-[11px] font-label text-light-secondary hover:bg-stone-50 disabled:opacity-40 transition"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+        </form>
 
         <div className="flex flex-col gap-2 pt-1">
           <button

@@ -624,4 +624,44 @@ describe('IngestionService (dual-inbox dedupe, co-host sync, pending merge, mid-
     expect(allThreads[0].status).toBe('sent');
     expect(allThreads[0].unansweredCount).toBe(0);
   });
+
+  it('matches a first-name review_reminder email without thread_id back to the existing guest thread', async () => {
+    const { service, repo } = createHarness();
+
+    const guestMsgRaw = [
+      'From: Airbnb <express@airbnb.com>',
+      'To: host@example.com',
+      'Subject: New message from Jordan Mercer',
+      'Date: Fri, 20 Nov 2026 10:00:00 +0000',
+      'Content-Type: text/plain; charset="UTF-8"',
+      '',
+      'Jordan Mercer sent you a message:',
+      'Traveling with my family for Thanksgiving, excited to stay!',
+      'https://www.airbnb.com/hosting/thread/thread-jordan-existing',
+      'https://www.airbnb.com/rooms/900000000000000001',
+    ].join('\r\n');
+
+    await service.processRawEmail(guestMsgRaw, 'gm-jordan-msg');
+
+    const reviewNoThreadIdRaw = [
+      'From: Airbnb <automated@airbnb.com>',
+      'To: host@example.com',
+      'Subject: Leave a review for Jordan',
+      'Date: Mon, 23 Nov 2026 15:00:00 +0000',
+      'Content-Type: text/plain; charset="UTF-8"',
+      '',
+      'Share how Jordan did at Coastal Loft.',
+      'https://www.airbnb.com/users/reviews/12345',
+      'https://www.airbnb.com/rooms/900000000000000001',
+    ].join('\r\n');
+
+    const reviewRes = await service.processRawEmail(reviewNoThreadIdRaw, 'gm-jordan-review');
+    expect(reviewRes.outcome).toBe('review_reminder_ingested');
+
+    const allThreads = await repo.listAllThreads();
+    expect(allThreads).toHaveLength(1);
+    expect(allThreads[0].guestName).toBe('Jordan Mercer');
+    expect(allThreads[0].reviewStatus).toBe('due');
+    expect(allThreads[0].reviewUrl).toBe('https://www.airbnb.com/users/reviews/12345');
+  });
 });

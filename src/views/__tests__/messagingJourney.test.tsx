@@ -379,6 +379,14 @@ describe('Stage 2: Core Messaging Journey (Messages, Agent Dialogue, Guest Threa
       true,
     );
 
+    const iterateInput = screen.getByLabelText('Iterate with Co-Host');
+    await user.type(iterateInput, 'Mention they stayed with family');
+    await user.click(screen.getByRole('button', { name: 'Refine review draft' }));
+
+    if (reviewTextarea instanceof HTMLTextAreaElement) {
+      expect(reviewTextarea.value).toContain('family');
+    }
+
     await user.click(screen.getByRole('button', { name: 'Mark as Reviewed' }));
     expect(screen.queryByText('Reviews Due (1)')).toBeNull();
   });

@@ -257,7 +257,14 @@ export function useThreads(store: CohostStore, propertyId: string) {
     async (
       targetPropertyId: string,
       threadId: string,
-      params: { outcome: ReviewOutcome; tags: string[]; hostNote?: string },
+      params: {
+        outcome: ReviewOutcome;
+        tags: string[];
+        hostNote?: string;
+        instruction?: string;
+        priorReviewDraft?: string;
+        priorPrivateFeedback?: string | null;
+      },
     ): Promise<DraftReviewResponse> => {
       if (store.mode === 'firestore') {
         return requestReviewDraft({
@@ -266,6 +273,9 @@ export function useThreads(store: CohostStore, propertyId: string) {
           outcome: params.outcome,
           tags: params.tags,
           hostNote: params.hostNote,
+          instruction: params.instruction,
+          priorReviewDraft: params.priorReviewDraft,
+          priorPrivateFeedback: params.priorPrivateFeedback,
         });
       }
 
@@ -277,16 +287,21 @@ export function useThreads(store: CohostStore, propertyId: string) {
       if (!targetProperty || !targetThread) {
         throw new Error('Property or thread not found');
       }
+      const threadMessages = currentSnapshot.messages[threadId] ?? [];
       const fallback = buildLocalFallbackReview({
         property: targetProperty,
         thread: targetThread,
+        messages: threadMessages,
         outcome: params.outcome,
         tags: params.tags,
         hostNote: params.hostNote,
+        instruction: params.instruction,
+        priorReviewDraft: params.priorReviewDraft,
       });
       return {
         publicReview: fallback.publicReview,
         privateFeedback: fallback.privateFeedback,
+        coachNote: fallback.coachNote,
         source: 'local_fallback',
       };
     },

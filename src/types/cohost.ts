@@ -328,11 +328,15 @@ export interface DraftReviewRequest {
   outcome: ReviewOutcome;
   tags: string[];
   hostNote?: string;
+  instruction?: string;
+  priorReviewDraft?: string;
+  priorPrivateFeedback?: string | null;
 }
 
 export interface DraftReviewResponse {
   publicReview: string;
   privateFeedback: string | null;
+  coachNote: string | null;
   source: 'vertex' | 'local_fallback';
 }
 

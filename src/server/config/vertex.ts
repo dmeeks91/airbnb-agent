@@ -10,6 +10,7 @@ export interface VertexDraftOutput {
 export interface VertexReviewOutput {
   publicReview: string;
   privateFeedback: string;
+  coachNote: string;
 }
 
 export interface VertexExtractedFact {
@@ -349,8 +350,9 @@ export async function generateReviewWithVertex(params: {
         properties: {
           publicReview: { type: Type.STRING },
           privateFeedback: { type: Type.STRING },
+          coachNote: { type: Type.STRING },
         },
-        required: ['publicReview', 'privateFeedback'],
+        required: ['publicReview', 'privateFeedback', 'coachNote'],
       },
     },
   });
@@ -369,5 +371,6 @@ export async function generateReviewWithVertex(params: {
     publicReview: parsed.publicReview.trim(),
     privateFeedback:
       typeof parsed.privateFeedback === 'string' ? parsed.privateFeedback.trim() : '',
+    coachNote: typeof parsed.coachNote === 'string' ? parsed.coachNote.trim() : '',
   };
 }
