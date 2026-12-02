@@ -6,7 +6,7 @@ import {
   MessageSquareText,
   RefreshCw,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
   DraftReviewResponse,
   GuestThread,
@@ -61,6 +61,10 @@ export function GuestReviewSheet({
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const onGenerateReviewRef = useRef(onGenerateReview);
+  onGenerateReviewRef.current = onGenerateReview;
+  const activeThreadIdRef = useRef(thread?.id ?? null);
+  activeThreadIdRef.current = thread?.id ?? null;
 
   const runGeneration = useCallback(
     async (params: {
@@ -71,13 +75,13 @@ export function GuestReviewSheet({
       priorDraft?: string;
       priorPrivate?: string;
     }): Promise<void> => {
-      if (!thread) {
+      if (!activeThreadIdRef.current) {
         return;
       }
       setIsGenerating(true);
       setGenerateError(null);
       try {
-        const result = await onGenerateReview({
+        const result = await onGenerateReviewRef.current({
           outcome: params.nextOutcome,
           tags: params.nextTags,
           hostNote: params.nextNote.trim() || undefined,
@@ -98,11 +102,13 @@ export function GuestReviewSheet({
         setIsGenerating(false);
       }
     },
-    [onGenerateReview, thread],
+    [],
   );
 
+  const threadId = thread?.id ?? null;
+
   useEffect(() => {
-    if (!isOpen || !thread) {
+    if (!isOpen || !threadId) {
       return;
     }
     const initialOutcome: ReviewOutcome = 'great';
@@ -119,7 +125,7 @@ export function GuestReviewSheet({
       nextTags: initialTags,
       nextNote: '',
     });
-  }, [isOpen, thread?.id, runGeneration, thread]);
+  }, [isOpen, threadId, runGeneration]);
 
   if (!thread) {
     return null;

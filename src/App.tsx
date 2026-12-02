@@ -15,7 +15,7 @@ import {
   signOutHost,
 } from './services/firebase.ts';
 import { getCohostStore, type CohostStore } from './services/cohostStore.ts';
-import type { CohostAppView, Property } from './types/cohost.ts';
+import type { CohostAppView, Property, ReviewOutcome } from './types/cohost.ts';
 import { formatRelativeTime } from './utils/dateFormat.ts';
 import { AccountView } from './views/AccountView.tsx';
 import { AgentDialogueView } from './views/AgentDialogueView.tsx';
@@ -272,6 +272,28 @@ export function App({
   const activeThread = getThreadById(activeThreadId);
   const reviewThread = getThreadById(reviewThreadId);
 
+  const handleDialogueCoachTurn = useCallback(
+    async (options?: { instruction?: string; refreshBurst?: boolean }) => {
+      if (!activeThreadId) {
+        return;
+      }
+      await runCoachTurn(effectivePropertyId, activeThreadId, options);
+    },
+    [activeThreadId, effectivePropertyId, runCoachTurn],
+  );
+
+  const handleGenerateReview = useCallback(
+    (params: {
+      outcome: ReviewOutcome;
+      tags: string[];
+      hostNote?: string;
+      instruction?: string;
+      priorReviewDraft?: string;
+      priorPrivateFeedback?: string | null;
+    }) => generateReviewDraft(effectivePropertyId, reviewThreadId ?? '', params),
+    [effectivePropertyId, generateReviewDraft, reviewThreadId],
+  );
+
   const lastSyncedLabel = ingestionHealth.lastPushAt
     ? `Synced ${formatRelativeTime(ingestionHealth.lastPushAt)}`
     : 'Synced';
@@ -459,9 +481,7 @@ export function App({
                 setThreadReturnTarget('dialogue');
                 setActiveView('thread');
               }}
-              onCoachTurn={async (options) => {
-                await runCoachTurn(effectivePropertyId, activeThread.id, options);
-              }}
+              onCoachTurn={handleDialogueCoachTurn}
               onUpdateDraftEdit={(turnId, nextDraft) =>
                 updateDraftInSession(effectivePropertyId, activeThread.id, turnId, nextDraft)
               }
@@ -607,9 +627,7 @@ export function App({
           property={activeProperty}
           thread={reviewThread ?? null}
           onClose={() => setReviewThreadId(null)}
-          onGenerateReview={(params) =>
-            generateReviewDraft(effectivePropertyId, reviewThread?.id ?? '', params)
-          }
+          onGenerateReview={handleGenerateReview}
           onMarkReviewed={(status) =>
             markAsReviewed(effectivePropertyId, reviewThread?.id ?? '', status)
           }

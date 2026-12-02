@@ -50,6 +50,18 @@ export function AgentDialogueView({
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
   const [failedInstruction, setFailedInstruction] = useState<string | undefined>(undefined);
   const initiatedTurn1ForThreadRef = useRef<string | null>(null);
+  const onCoachTurnRef = useRef(onCoachTurn);
+  onCoachTurnRef.current = onCoachTurn;
+  const activeThreadIdRef = useRef(thread.id);
+  activeThreadIdRef.current = thread.id;
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const theme = getPropertyTheme(property.code);
 
@@ -94,26 +106,34 @@ export function AgentDialogueView({
     return fallback;
   };
 
+  useEffect(() => {
+    setIsGenerating(false);
+    setDraftError(null);
+    setFailedInstruction(undefined);
+    setEditingTurnId(null);
+  }, [thread.id]);
+
   // Lazy Turn 1 drafting on first open when no active coaching session exists
   useEffect(() => {
+    const targetThreadId = thread.id;
     const shouldGenerateTurn1 =
       !thread.activeCoachSession &&
       (thread.status === 'needs_reply' || thread.status === 'flagged') &&
-      initiatedTurn1ForThreadRef.current !== thread.id;
+      initiatedTurn1ForThreadRef.current !== targetThreadId;
 
     if (!shouldGenerateTurn1) {
       return;
     }
 
-    initiatedTurn1ForThreadRef.current = thread.id;
-    let cancelled = false;
+    initiatedTurn1ForThreadRef.current = targetThreadId;
     setDraftError(null);
     setFailedInstruction(undefined);
     setIsGenerating(true);
 
-    void onCoachTurn({})
+    void onCoachTurnRef
+      .current({})
       .catch((error: unknown) => {
-        if (!cancelled) {
+        if (isMountedRef.current && activeThreadIdRef.current === targetThreadId) {
           setDraftError(
             resolveErrorMessage(
               error,
@@ -123,15 +143,11 @@ export function AgentDialogueView({
         }
       })
       .finally(() => {
-        if (!cancelled) {
+        if (isMountedRef.current && activeThreadIdRef.current === targetThreadId) {
           setIsGenerating(false);
         }
       });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [thread.id, thread.activeCoachSession, thread.status, onCoachTurn]);
+  }, [thread.id, thread.activeCoachSession, thread.status]);
 
   const handleRetryDraft = async () => {
     if (isGenerating) {

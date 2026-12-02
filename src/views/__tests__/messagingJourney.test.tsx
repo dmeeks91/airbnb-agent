@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App.tsx';
 import { createSampleUnmatchedEmail, createSeedSnapshot } from '../../data/seedData.ts';
 import { createLocalCohostStore } from '../../services/cohostStore.ts';
+import { AgentDialogueView } from '../AgentDialogueView.tsx';
 
 afterEach(() => {
   cleanup();
@@ -389,5 +390,97 @@ describe('Stage 2: Core Messaging Journey (Messages, Agent Dialogue, Guest Threa
 
     await user.click(screen.getByRole('button', { name: 'Mark as Reviewed' }));
     expect(screen.queryByText('Reviews Due (1)')).toBeNull();
+  });
+
+  it('clears generating state and allows Turn 2 coaching when activeCoachSession arrives before Turn 1 promise resolves', async () => {
+    const user = userEvent.setup();
+    const seed = createSeedSnapshot();
+    const property = seed.properties[0];
+    const baseThread = seed.threads[property.id].find((t) => t.id === 'thread-marcus');
+    expect(baseThread).toBeDefined();
+    if (!baseThread) {
+      return;
+    }
+    const threadWithoutSession = {
+      ...baseThread,
+      activeCoachSession: null,
+    };
+    const messages = seed.messages[baseThread.id] ?? [];
+
+    let resolveTurn1: (() => void) | undefined;
+    const turn1Promise = new Promise<void>((resolve) => {
+      resolveTurn1 = resolve;
+    });
+    const turn1Handler = vi.fn().mockImplementation(() => turn1Promise);
+
+    const { rerender } = render(
+      <AgentDialogueView
+        property={property}
+        thread={threadWithoutSession}
+        messages={messages}
+        onBack={vi.fn()}
+        onOpenThread={vi.fn()}
+        onCoachTurn={turn1Handler}
+        onUpdateDraftEdit={vi.fn().mockResolvedValue(undefined)}
+        onMarkSent={vi.fn().mockResolvedValue(undefined)}
+        onDismiss={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    expect(turn1Handler).toHaveBeenCalledTimes(1);
+
+    // Simulate Firestore onSnapshot updating activeCoachSession and parent re-rendering
+    // with a fresh callback reference while Turn 1 is still in flight.
+    const turn2Handler = vi.fn().mockResolvedValue(undefined);
+    const threadWithSession = {
+      ...threadWithoutSession,
+      activeCoachSession: {
+        hasNewGuestMessageSinceEdit: false,
+        turns: [
+          {
+            id: 'turn-agent-1',
+            sender: 'agent' as const,
+            text: 'Drafted reply for Marcus.',
+            note: null,
+            draft: 'Hi Marcus, happy to help!',
+            originalDraft: 'Hi Marcus, happy to help!',
+            editedByUser: false,
+            createdAt: '2026-12-02T12:00:00.000Z',
+          },
+        ],
+      },
+    };
+
+    rerender(
+      <AgentDialogueView
+        property={property}
+        thread={threadWithSession}
+        messages={messages}
+        onBack={vi.fn()}
+        onOpenThread={vi.fn()}
+        onCoachTurn={turn2Handler}
+        onUpdateDraftEdit={vi.fn().mockResolvedValue(undefined)}
+        onMarkSent={vi.fn().mockResolvedValue(undefined)}
+        onDismiss={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    resolveTurn1?.();
+
+    await waitFor(() => {
+      expect(screen.queryByText('Updating draft with your coaching note...')).toBeNull();
+    });
+
+    const composer = screen.getByRole('textbox', {
+      name: 'Tell AI how to refine draft',
+    });
+    await user.type(composer, 'Make it warmer');
+    const sendButton = screen.getByRole('button', { name: 'Send coaching instruction' });
+    expect(sendButton.hasAttribute('disabled')).toBe(false);
+    await user.click(sendButton);
+
+    await waitFor(() => {
+      expect(turn2Handler).toHaveBeenCalledWith({ instruction: 'Make it warmer' });
+    });
   });
 });
